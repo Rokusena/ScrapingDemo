@@ -234,6 +234,7 @@ RUN_MODE=full    python main.py   # All stages
    - **Scraper** (`scraper.yml`) — runs daily at 01:00 UTC, `RUN_MODE=scraper`
    - **Matcher** (`matcher.yml`) — runs every hour, `RUN_MODE=matcher`
 4. Both can also be triggered manually from the GitHub Actions tab.
+5. **Keepalive** (`keepalive.yml`) — runs every Monday and re-enables the scheduled workflows via the API. GitHub otherwise auto-disables cron workflows after 60 days with no repo activity (this stopped the pipeline in July 2026).
 
 ---
 
