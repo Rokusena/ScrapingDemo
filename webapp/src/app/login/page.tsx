@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import Link from 'next/link'
 
@@ -192,12 +192,16 @@ function GoogleIcon() {
 }
 
 export default function LoginPage() {
-  const [email, setEmail] = useState('')
-  const [loading, setLoading] = useState(false)
   const [googleLoading, setGoogleLoading] = useState(false)
-  const [sent, setSent] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const supabase = createClient()
+
+  // /auth/callback redirects here with ?error=auth_failed when the code exchange fails
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('error')) {
+      setError('Prisijungti nepavyko. Bandykite dar kartą.')
+    }
+  }, [])
 
   const handleGoogleSignIn = async () => {
     setGoogleLoading(true)
@@ -212,24 +216,6 @@ export default function LoginPage() {
     }
   }
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setLoading(true)
-    setError(null)
-    try {
-      const { error } = await supabase.auth.signInWithOtp({
-        email,
-        options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
-      })
-      if (error) setError(error.message)
-      else setSent(true)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Nepavyko išsiųsti nuorodos. Bandykite dar kartą.')
-    } finally {
-      setLoading(false)
-    }
-  }
-
   return (
     <>
       <style dangerouslySetInnerHTML={{ __html: CSS }} />
@@ -241,60 +227,26 @@ export default function LoginPage() {
             <span className="dot" />gaukdarba
           </Link>
 
-          {sent ? (
-            <div className="lg-card lg-sent">
-              <div className="lg-sent-icon">✉</div>
-              <h2>Patikrinkite el. paštą</h2>
-              <p>
-                Išsiuntėme prisijungimo nuorodą adresu{' '}
-                <span className="lg-sent-email">{email}</span>.
-                Nuoroda galioja 1 valandą.
-              </p>
-              <button className="lg-link-btn" onClick={() => setSent(false)}>
-                ← Naudoti kitą el. paštą
-              </button>
-            </div>
-          ) : (
-            <div className="lg-card">
-              <h1 className="lg-h1">Prisijungti</h1>
-              <p className="lg-sub">Įveskite el. paštą — išsiųsime prisijungimo nuorodą.</p>
+          <div className="lg-card">
+            <h1 className="lg-h1">Prisijungti</h1>
+            <p className="lg-sub">Prisijunkite su savo Google paskyra.</p>
 
-              <button
-                type="button"
-                className="lg-google"
-                onClick={handleGoogleSignIn}
-                disabled={googleLoading}
-              >
-                <GoogleIcon />
-                {googleLoading ? 'Jungiamasi...' : 'Prisijungti su Google'}
-              </button>
+            <button
+              type="button"
+              className="lg-google"
+              onClick={handleGoogleSignIn}
+              disabled={googleLoading}
+            >
+              <GoogleIcon />
+              {googleLoading ? 'Jungiamasi...' : 'Prisijungti su Google'}
+            </button>
 
-              <div className="lg-divider">
-                <div className="lg-divider-line" />
-                <span className="lg-divider-text">arba el. paštu</span>
-                <div className="lg-divider-line" />
-              </div>
+            {error && <p className="lg-error">{error}</p>}
 
-              <form onSubmit={handleSubmit}>
-                <label className="lg-label">El. pašto adresas</label>
-                <input
-                  className="lg-input"
-                  type="email"
-                  placeholder="jusu@epastas.lt"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                  autoFocus
-                />
-                {error && <p className="lg-error">{error}</p>}
-                <button className="lg-btn" type="submit" disabled={loading || !email}>
-                  {loading ? 'Siunčiama...' : 'Gauti prisijungimo nuorodą'}
-                </button>
-              </form>
-
-              <p className="lg-fine">Prisijungdami sutinkate su mūsų paslaugų teikimo sąlygomis.</p>
-            </div>
-          )}
+            <p className="lg-fine">
+              Pirmą kartą? <Link href="/onboarding" style={{ color: 'var(--accent)' }}>Sukurti profilį</Link>
+            </p>
+          </div>
         </div>
       </div>
     </>

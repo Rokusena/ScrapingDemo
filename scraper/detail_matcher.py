@@ -38,6 +38,9 @@ RESEND_API_KEY       = os.environ.get("RESEND_API_KEY", "")
 # Digest emails can be switched off (e.g. EMAILS_ENABLED=false in the workflow).
 # Matches are still scored and shown on the dashboard either way.
 EMAILS_ENABLED       = os.environ.get("EMAILS_ENABLED", "true").lower() not in ("0", "false", "no", "off")
+# Free mode: match every user with active preferences. Set REQUIRE_PAID_PLAN=true
+# to go back to only processing profiles with plan_status='active' (Stripe).
+REQUIRE_PAID_PLAN    = os.environ.get("REQUIRE_PAID_PLAN", "false").lower() in ("1", "true", "yes", "on")
 SUPABASE_URL         = os.environ["SUPABASE_URL"]
 SUPABASE_SERVICE_KEY = os.environ["SUPABASE_SERVICE_KEY"]
 
@@ -97,13 +100,10 @@ def load_active_users(supabase) -> list[dict]:
     if not prefs_by_user:
         return []
 
-    profiles_res = (
-        supabase.table("profiles")
-        .select("id, email")
-        .eq("plan_status", "active")
-        .in_("id", list(prefs_by_user.keys()))
-        .execute()
-    )
+    query = supabase.table("profiles").select("id, email").in_("id", list(prefs_by_user.keys()))
+    if REQUIRE_PAID_PLAN:
+        query = query.eq("plan_status", "active")
+    profiles_res = query.execute()
     users = []
     for p in (profiles_res.data or []):
         uid = p["id"]

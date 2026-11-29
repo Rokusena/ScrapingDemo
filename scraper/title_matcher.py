@@ -38,6 +38,8 @@ from supabase import create_client
 OPENAI_API_KEY       = os.environ["OPENAI_API_KEY"]
 SUPABASE_URL         = os.environ["SUPABASE_URL"]
 SUPABASE_SERVICE_KEY = os.environ["SUPABASE_SERVICE_KEY"]
+# Free mode: match every user with active preferences (see detail_matcher.py).
+REQUIRE_PAID_PLAN    = os.environ.get("REQUIRE_PAID_PLAN", "false").lower() in ("1", "true", "yes", "on")
 
 MODEL             = "gpt-4o-mini"
 BATCH_SIZE        = 25     # job titles per OpenAI call (smaller = more accurate)
@@ -452,7 +454,8 @@ log = logging.getLogger("gaukdarba.title_matcher")
 
 def load_active_users(supabase) -> list[dict]:
     """
-    Return profiles with plan_status='active' that have an active job_preferences row.
+    Return profiles that have an active job_preferences row
+    (and plan_status='active' only when REQUIRE_PAID_PLAN is on).
     Each entry has the shape:
       {"id": "...", "email": "...", "preferences": {...}}
     """
@@ -472,13 +475,10 @@ def load_active_users(supabase) -> list[dict]:
 
     active_ids = list(prefs_by_user.keys())
 
-    profiles_res = (
-        supabase.table("profiles")
-        .select("id, email")
-        .eq("plan_status", "active")
-        .in_("id", active_ids)
-        .execute()
-    )
+    query = supabase.table("profiles").select("id, email").in_("id", active_ids)
+    if REQUIRE_PAID_PLAN:
+        query = query.eq("plan_status", "active")
+    profiles_res = query.execute()
 
     users = []
     for profile in (profiles_res.data or []):

@@ -278,20 +278,9 @@ const HOW_STEPS = [
   {
     num: '03', kicker: 'Match',
     title: 'Tu matai tik tai, kas tinka.',
-    desc: 'Gauni el. laišką su top-5 pasiūlymais, kiekvienam — paaiškinimą kodėl. Jokio scrolling, jokio šlamšto.',
-    time: 'Rytas · inbox',
+    desc: 'Atsidarai skydelį — top pasiūlymai su balu ir paaiškinimu kodėl. Jokio scrolling, jokio šlamšto.',
+    time: 'Rytas · skydelis',
   },
-]
-
-const PRICING_FEATURES = [
-  'Neribota AI paieška',
-  '5 Lietuvos portalai',
-  'Score 1–10 su paaiškinimu',
-  'Kasdienės el. ataskaitos',
-  'Asmeninis dashboard',
-  'Filtravimas pagal miestą',
-  'Atlyginimų benchmark',
-  'Atšaukti bet kada',
 ]
 
 const FAQ = [
@@ -301,19 +290,19 @@ const FAQ = [
   },
   {
     q: 'Kokius portalus skenuojate?',
-    a: 'CVBankas.lt, CV.lt, CVmarket.lt, Unicorns.lt (startuoliai) ir UZT.lt. Visos skelbimų formuluotės normalizuojamos — pamatai tą pačią struktūrą, nesvarbu iš kur skelbimas.',
+    a: 'CVBankas.lt, CV.lt, CVmarket.lt ir Unicorns.lt (startuoliai). Visos skelbimų formuluotės normalizuojamos — pamatai tą pačią struktūrą, nesvarbu iš kur skelbimas.',
   },
   {
-    q: 'Kiek dažnai gaunu pranešimus?',
-    a: 'Vieną laišką rytą, ~06:30. Viduje — top-5 rezultatai. Jei norisi daugiau, dashboard\'e visada rasi pilną sąrašą su filtrais.',
+    q: 'Kaip dažnai atsinaujina pasiūlymai?',
+    a: 'Kiekvieną rytą. Naujus atitikimus rasi savo skydelyje — su balu, paaiškinimu ir filtrais.',
   },
   {
     q: 'Kas su mano CV duomenimis?',
     a: 'CV apdorojamas vieną kartą ekstrahuoti signalams, po to failas saugomas privačiame Supabase bucket\'e tik tau. Trinam per 24 val. jei atšauki paskyrą. Row-level security — niekas, išskyrus tave, nemato tavo profilio.',
   },
   {
-    q: 'Ar galiu atšaukti?',
-    a: 'Taip, bet kada, iš dashboard\'o. Jokio skambučio, jokių klausimų. Pirmos 7 dienos — nemokamai, kortelės nereikia iš karto.',
+    q: 'Ar tai mokama?',
+    a: 'Ne — šiuo metu gaukdarba yra nemokama. Prisijunk su Google, užpildyk profilį ir atitikimai atsiras tavo skydelyje.',
   },
   {
     q: 'Ar tai veikia jei nesu IT srityje?',
@@ -448,7 +437,6 @@ export default function LandingPage() {
           </Link>
           <div className="ld-nav-links">
             <a href="#how">Kaip veikia</a>
-            <a href="#pricing">Kaina</a>
             <a href="#faq">DUK</a>
           </div>
           <div className="ld-nav-cta">
@@ -498,7 +486,7 @@ export default function LandingPage() {
 
             <div className="ld-hero-ctas">
               <Link href="/onboarding" className="ld-btn ld-btn-primary ld-btn-lg">
-                Įkelk CV — 7 d. nemokamai <span className="arrow">→</span>
+                Pradėti — nemokamai <span className="arrow">→</span>
               </Link>
               <a href="#how" className="ld-btn ld-btn-ghost ld-btn-lg">
                 Kaip tai veikia
@@ -506,7 +494,7 @@ export default function LandingPage() {
             </div>
 
             <div className="ld-hero-meta">
-              ⌁ Kortelės nereikia <span className="dot">·</span> Atšaukti bet kada <span className="dot">·</span> Made in Vilnius
+              ⌁ Nemokamai <span className="dot">·</span> Prisijunk su Google <span className="dot">·</span> Made in Vilnius
             </div>
           </div>
 
@@ -556,90 +544,6 @@ export default function LandingPage() {
                 <div className="ld-step-time">↳ {s.time}</div>
               </div>
             ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ── Pricing ────────────────────────────────────────────────────────── */}
-      <section id="pricing" className="ld-pricing">
-        <div className="ld-wrap">
-          <div className="ld-price-head">
-            <div className="ld-kicker" style={{ marginBottom: 14 }}>// pricing</div>
-            <h2 className="ld-section-title">
-              Vienas planas.<br />Pigiau nei vienas vakarėlis.
-            </h2>
-            <p>
-              Jei per mėnesį sutaupysi bent 2 valandas naršydamas CVBankas — tai jau grąža.
-              Dauguma sutaupo daugiau.
-            </p>
-          </div>
-
-          <div className="ld-price-grid">
-            <div className="ld-price-card">
-              <div className="ld-price-tag">Pro · monthly</div>
-              <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-                <span className="ld-price-big">€10</span>
-                <span style={{ fontFamily: 'var(--font-display)', fontSize: 38, color: 'rgba(246,244,238,.4)', letterSpacing: '-.02em' }}>
-                  /mėn.
-                </span>
-              </div>
-              <div className="ld-price-per">Billed monthly · VAT included · Stripe</div>
-
-              <ul className="ld-price-features">
-                {PRICING_FEATURES.map((f) => (
-                  <li key={f}>
-                    <svg className="ld-check" width="14" height="14" viewBox="0 0 24 24" fill="none"
-                      stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                      <polyline points="20 6 9 17 4 12" />
-                    </svg>
-                    {f}
-                  </li>
-                ))}
-              </ul>
-
-              <div className="ld-price-cta-row">
-                <Link href="/onboarding" className="ld-btn ld-btn-lg"
-                  style={{ background: 'var(--accent-2)', color: 'var(--ink)', border: '1px solid var(--accent-2)' }}>
-                  Start 7-day trial <span className="arrow">→</span>
-                </Link>
-                <Link href="/dashboard" className="ld-btn ld-btn-lg"
-                  style={{ color: 'rgba(246,244,238,.85)', border: '1px solid rgba(255,255,255,.15)' }}>
-                  Pažiūrėk demo
-                </Link>
-              </div>
-              <div className="ld-price-foot">
-                No card required for trial · Cancel anytime from dashboard
-              </div>
-            </div>
-
-            <div className="ld-price-side">
-              <div className="ld-price-why">
-                <h3>Kodėl €10?</h3>
-                <p style={{ marginBottom: 18 }}>
-                  GPT-4o API skambučiai + 5 portalų scraping + infra. Mes turim padengti savo
-                  kaštus ir vystyti produktą — ne pumpuot ads&apos;us.
-                </p>
-                <div className="ld-why-row">
-                  <span className="ld-why-k">AI kaštai / user</span>
-                  <span className="ld-why-v">~€3.40</span>
-                </div>
-                <div className="ld-why-row">
-                  <span className="ld-why-k">Infra + scraping</span>
-                  <span className="ld-why-v">~€1.10</span>
-                </div>
-                <div className="ld-why-row">
-                  <span className="ld-why-k">Tavo laikas</span>
-                  <span className="ld-why-v">nekainuoja</span>
-                </div>
-              </div>
-              <div className="ld-price-why">
-                <h3>Kam tai netinka?</h3>
-                <p>
-                  Jei nesi aktyviai ieškantis darbo arba ieškai <em>pasyvių</em> galimybių —
-                  palik LinkedIn atidarytą. Mes optimizuojam aktyvių ieškotojų kelionę.
-                </p>
-              </div>
-            </div>
           </div>
         </div>
       </section>
@@ -702,7 +606,6 @@ export default function LandingPage() {
               <div className="ld-footer-col-title">Produktas</div>
               <ul className="ld-footer-links">
                 <li><a href="#how">Kaip veikia</a></li>
-                <li><a href="#pricing">Kaina</a></li>
                 <li><a href="#faq">DUK</a></li>
                 <li><Link href="/dashboard">Demo</Link></li>
               </ul>

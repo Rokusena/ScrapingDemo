@@ -718,26 +718,19 @@ export default function OnboardingPage() {
         : [...state.cities, city],
     })
 
-  const handleSendOtp = async () => {
-    if (!state.email) return
+  // Google-only sign-in. After the OAuth round trip, /auth/callback lands on
+  // /dashboard, where PostAuthRedirect sends the user back here (step 2+).
+  const handleGoogleSignIn = async () => {
     setLoading(true)
     setError(null)
     localStorage.setItem('gaukdarba-post-auth', '/onboarding')
-    try {
-      const { error } = await supabase.auth.signInWithOtp({
-        email: state.email,
-        options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
-      })
-      if (error) {
-        localStorage.removeItem('gaukdarba-post-auth')
-        setError(error.message)
-      } else {
-        update({ otpSent: true })
-      }
-    } catch (e) {
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: `${window.location.origin}/auth/callback` },
+    })
+    if (error) {
       localStorage.removeItem('gaukdarba-post-auth')
-      setError(e instanceof Error ? e.message : 'Nepavyko išsiųsti nuorodos. Bandykite dar kartą.')
-    } finally {
+      setError(error.message)
       setLoading(false)
     }
   }
@@ -807,12 +800,7 @@ export default function OnboardingPage() {
 
     localStorage.removeItem(LS_KEY)
 
-    try {
-      const res = await fetch('/api/stripe/checkout', { method: 'POST' })
-      const data = await res.json()
-      if (data.url) { window.location.href = data.url; return }
-    } catch { /* fall through */ }
-
+    // Free for now — no Stripe checkout. Matching runs for every user with active preferences.
     router.push('/dashboard')
   }
 
@@ -851,69 +839,29 @@ export default function OnboardingPage() {
             {/* ── Step 1: Email ──────────────────────────────────────────────── */}
             {state.step === 1 && (
               <div>
-                <div className="ob-icon-box">✉</div>
-                <h1 className="ob-h1">{state.otpSent ? 'Patikrinkite el. paštą' : 'Pradėkime'}</h1>
-                <p className="ob-sub">
-                  {state.otpSent
-                    ? `Išsiuntėme prisijungimo nuorodą adresu ${state.email}. Spustelėkite ją — ji grąžins jus čia.`
-                    : 'Įveskite el. paštą — išsiųsime prisijungimo nuorodą.'}
-                </p>
+                <div className="ob-icon-box">👋</div>
+                <h1 className="ob-h1">Pradėkime</h1>
+                <p className="ob-sub">Prisijunkite su Google paskyra — tada nustatysime jūsų darbo paiešką.</p>
 
-                {!state.otpSent ? (
-                  <div>
-                    <div className="ob-field">
-                      <label className="ob-label">El. pašto adresas</label>
-                      <input
-                        className="ob-input"
-                        type="email"
-                        placeholder="jusu@epastas.lt"
-                        value={state.email}
-                        onChange={(e) => update({ email: e.target.value })}
-                        autoFocus
-                        onKeyDown={(e) => e.key === 'Enter' && handleSendOtp()}
-                      />
-                    </div>
-
-                    {error && (
-                      <div className="ob-error">
-                        <AlertCircle />
-                        {error}
-                      </div>
-                    )}
-
-                    <div className="ob-btn-row" style={{ marginTop: 24 }}>
-                      <button className="ob-btn-primary" onClick={handleSendOtp} disabled={loading || !state.email}>
-                        {loading ? 'Siunčiama...' : <>Gauti nuorodą <ArrowRight strokeWidth={2.5} style={{ width: 16, height: 16 }} /></>}
-                      </button>
-                    </div>
-
-                    <p style={{ textAlign: 'center', fontSize: 13, color: 'var(--ink-4)', marginTop: 16 }}>
-                      Jau turite paskyrą?{' '}
-                      <Link href="/login" style={{ color: 'var(--accent)', textDecoration: 'none' }}>
-                        Prisijungti
-                      </Link>
-                    </p>
-                  </div>
-                ) : (
-                  <div>
-                    <div className="ob-sent-box">
-                      <div className="ob-sent-icon">✉</div>
-                      <p className="ob-sent-title">Nuoroda išsiųsta!</p>
-                      <p className="ob-sent-body">
-                        Spustelėkite nuorodą el. laiške — ji automatiškai grąžins jus čia tęsti registraciją.
-                      </p>
-                    </div>
-
-                    <div className="ob-sent-actions">
-                      <button className="ob-text-btn muted" onClick={() => { update({ otpSent: false }); setError(null) }}>
-                        ← Naudoti kitą el. paštą
-                      </button>
-                      <button className="ob-text-btn accent" onClick={handleSendOtp} disabled={loading}>
-                        Siųsti nuorodą iš naujo
-                      </button>
-                    </div>
+                {error && (
+                  <div className="ob-error">
+                    <AlertCircle />
+                    {error}
                   </div>
                 )}
+
+                <div className="ob-btn-row" style={{ marginTop: 24 }}>
+                  <button className="ob-btn-primary" onClick={handleGoogleSignIn} disabled={loading}>
+                    {loading ? 'Jungiamasi...' : <>Tęsti su Google <ArrowRight strokeWidth={2.5} style={{ width: 16, height: 16 }} /></>}
+                  </button>
+                </div>
+
+                <p style={{ textAlign: 'center', fontSize: 13, color: 'var(--ink-4)', marginTop: 16 }}>
+                  Jau turite paskyrą?{' '}
+                  <Link href="/login" style={{ color: 'var(--accent)', textDecoration: 'none' }}>
+                    Prisijungti
+                  </Link>
+                </p>
               </div>
             )}
 
@@ -1268,7 +1216,7 @@ export default function OnboardingPage() {
                   {[
                     '🔍 AI kasdien skaituoja 5 lietuviškus darbo portalus',
                     '🎯 Tik labiausiai tinkami pasiūlymai su įvertinimu 1–10',
-                    '📧 El. pašto pranešimas, kai atsiranda naujų atitikimų',
+                    '📋 Visi atitikimai su paaiškinimu — jūsų skydelyje',
                   ].map((item) => (
                     <p key={item} className="ob-perk">{item}</p>
                   ))}
@@ -1286,10 +1234,10 @@ export default function OnboardingPage() {
                     <ArrowLeft strokeWidth={2.5} style={{ width: 16, height: 16 }} />
                   </button>
                   <button className="ob-btn-primary" onClick={handleFinish} disabled={loading}>
-                    {loading ? 'Kraunama...' : <>Aktyvuoti Pro · €10/mėn. <ArrowRight strokeWidth={2.5} style={{ width: 16, height: 16 }} /></>}
+                    {loading ? 'Kraunama...' : <>Pradėti paiešką <ArrowRight strokeWidth={2.5} style={{ width: 16, height: 16 }} /></>}
                   </button>
                 </div>
-                <p className="ob-skip-note">7 dienos nemokamai · Saugi Stripe apmokėjimas · Atšaukti galima bet kada</p>
+                <p className="ob-skip-note">Nemokamai · Atitikimai atsinaujina kasdien</p>
               </div>
             )}
 

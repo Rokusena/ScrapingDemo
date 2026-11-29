@@ -2,7 +2,6 @@ import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import type { MatchWithListing, Profile, JobPreferences } from '@/types/database'
-import CheckoutButton from './CheckoutButton'
 import PostAuthRedirect from './PostAuthRedirect'
 import MatchCard from './MatchCard'
 import OfferedCard from './OfferedCard'
@@ -105,38 +104,12 @@ export default async function DashboardPage({
 
   // Prefs data
   const prefName = user.email?.split('@')[0] ?? 'Vartotojas'
-  const hasPlan = profile?.plan_status === 'active'
+  // Free for now — no subscription CTA. (profile is still loaded for future use.)
+  void profile
 
   return (
     <>
       <PostAuthRedirect />
-
-      {/* ── Subscription CTA ─────────────────────────────────────────────── */}
-      {!hasPlan && (
-        <div style={{
-          marginBottom: 28, padding: '18px 22px',
-          background: 'var(--ink)', color: 'var(--paper)', borderRadius: 14,
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16,
-          position: 'relative', overflow: 'hidden',
-        }}>
-          <div style={{ position: 'absolute', top: -40, right: -40, width: 160, height: 160,
-            background: 'radial-gradient(closest-side, color-mix(in oklab, var(--accent-2) 18%, transparent), transparent)',
-            pointerEvents: 'none' }} />
-          <div style={{ position: 'relative' }}>
-            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 10.5, letterSpacing: '.14em',
-              textTransform: 'uppercase', color: 'rgba(246,244,238,.55)', marginBottom: 8 }}>
-              // planas
-            </div>
-            <div style={{ fontFamily: 'var(--font-display)', fontSize: 22, letterSpacing: '-.01em', marginBottom: 6 }}>
-              Aktyvuok Pro — €10/mėn.
-            </div>
-            <div style={{ fontSize: 14, color: 'rgba(246,244,238,.65)' }}>
-              AI pradės kasdien skenuoti 5 portalus ir siųsti tik tau tinkančius darbus.
-            </div>
-          </div>
-          <CheckoutButton />
-        </div>
-      )}
 
       {/* ── Page hero ────────────────────────────────────────────────────── */}
       <div className="db-page-hero">
@@ -213,8 +186,8 @@ export default async function DashboardPage({
             Dar nėra atitikimų
           </p>
           <p style={{ fontSize: 14, maxWidth: 360, margin: '0 auto 24px', lineHeight: 1.6 }}>
-            Užpildykite nustatymus ir aktyvuokite Pro planą. AI kasdien skenuos 5 lietuviškus darbo
-            portalus ir čia pamatysite geriausius pasiūlymus.
+            Užpildykite paieškos nustatymus. AI kasdien skenuos lietuviškus darbo
+            portalus ir čia pamatysite geriausius pasiūlymus (atnaujinama kas rytą).
           </p>
           <Link href="/dashboard/preferences" className="db-edit" style={{ display: 'inline-flex' }}>
             Nustatyti paiešką ↗

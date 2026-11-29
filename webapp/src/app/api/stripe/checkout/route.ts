@@ -3,6 +3,12 @@ import { stripe } from '@/lib/stripe'
 import { createClient } from '@/lib/supabase/server'
 
 export async function POST() {
+  // Payments are switched off while the app is free. Set PAYMENTS_ENABLED=true
+  // in Vercel (and restore the UI CTAs) to bring Stripe checkout back.
+  if (process.env.PAYMENTS_ENABLED !== 'true') {
+    return NextResponse.json({ error: 'Mokėjimai išjungti — paslauga šiuo metu nemokama.' }, { status: 410 })
+  }
+
   const supabase = await createClient()
   const {
     data: { user },
