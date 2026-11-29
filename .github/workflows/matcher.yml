@@ -26,7 +26,7 @@ jobs:
       - name: Run matcher
         env:
           RUN_MODE: matcher
-          APP_URL: https://gaukdarba.lt
+          APP_URL: https://gaukdarba.vercel.app
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
