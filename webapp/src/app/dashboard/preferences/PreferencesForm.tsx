@@ -459,6 +459,12 @@ export default function PreferencesForm({ userId, initialPreferences }: Props) {
               onChange={(e) => setForm((p) => ({ ...p, desired_position: e.target.value }))}
             >
               <option value="">— Pasirinkite poziciją —</option>
+              {/* Older profiles stored a free-text role (e.g. "AI Inžinierius") —
+                  show it instead of an empty-looking dropdown. */}
+              {form.desired_position &&
+                !POSITION_GROUPS.some((g) => g.options.some((o) => o.value === form.desired_position)) && (
+                  <option value={form.desired_position}>{form.desired_position}</option>
+                )}
               {POSITION_GROUPS.map((g) => (
                 <optgroup key={g.group} label={g.group}>
                   {g.options.map((o) => (
