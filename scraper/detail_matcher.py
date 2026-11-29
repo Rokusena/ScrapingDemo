@@ -34,7 +34,10 @@ from supabase import create_client
 # ── Config ────────────────────────────────────────────────────────────────────
 
 OPENAI_API_KEY       = os.environ["OPENAI_API_KEY"]
-RESEND_API_KEY       = os.environ["RESEND_API_KEY"]
+RESEND_API_KEY       = os.environ.get("RESEND_API_KEY", "")
+# Digest emails can be switched off (e.g. EMAILS_ENABLED=false in the workflow).
+# Matches are still scored and shown on the dashboard either way.
+EMAILS_ENABLED       = os.environ.get("EMAILS_ENABLED", "true").lower() not in ("0", "false", "no", "off")
 SUPABASE_URL         = os.environ["SUPABASE_URL"]
 SUPABASE_SERVICE_KEY = os.environ["SUPABASE_SERVICE_KEY"]
 
@@ -521,11 +524,15 @@ def run() -> None:
         log.info("No active users — nothing to do.")
         return
 
+    if not EMAILS_ENABLED:
+        log.info("Digest emails are OFF (EMAILS_ENABLED=false) — scoring only.")
+
     total_scored = 0
     for idx, user in enumerate(users, 1):
         log.info("User %d/%d  [%s]  %s", idx, len(users), user["id"][:8], user.get("email", ""))
         try:
-            total_scored += match_user(openai_client, supabase, user)
+            total_scored += match_user(openai_client, supabase, user,
+                                       send_email=EMAILS_ENABLED and bool(RESEND_API_KEY))
         except Exception as exc:
             log.error("Unhandled error for user [%s]: %s", user["id"][:8], exc)
 

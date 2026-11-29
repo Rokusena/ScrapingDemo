@@ -26,6 +26,7 @@ jobs:
       - name: Run matcher
         env:
           RUN_MODE: matcher
+          EMAILS_ENABLED: "false"   # digest emails off for now; matches still show on the dashboard
           APP_URL: https://gaukdarba.vercel.app
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
