@@ -699,6 +699,10 @@ export default function OnboardingPage() {
       if (user) {
         const nextStep = parsed.step <= 1 ? 2 : parsed.step
         parsed = { ...parsed, step: nextStep, email: parsed.email || user.email || '' }
+      } else {
+        // Not signed in → always start at the Google sign-in step, even if an
+        // older wizard state was left in localStorage.
+        parsed = { ...parsed, step: 1 }
       }
       setState(parsed)
       setHydrated(true)
