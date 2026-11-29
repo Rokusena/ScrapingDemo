@@ -138,17 +138,26 @@ def _parse_html_cards(html: str, now_utc: str) -> list[dict]:
             if len(title) < 3:
                 continue
 
+            # Preferred: explicit class hooks (markup as of 2026-11)
+            company_el = card.select_one(".job-company")
+            location_el = card.select_one("span.location")
+            salary_el = card.select_one(".salary-block")
+
+            # Fallback: positional text heuristic (older markup)
             texts = [
                 t for t in (clean(s) for s in card.stripped_strings)
-                if t and t not in badges and not t.startswith("liko") and t != title
+                if t and t not in badges and not t.startswith("liko")
+                and not t.startswith("prieš ") and t != title
             ]
-            company = texts[0] if texts else None
-            location = next(
+            company = clean(company_el.get_text()) if company_el else (texts[0] if texts else None)
+            location = clean(location_el.get_text()) if location_el else next(
                 (t for t in texts if any(c in t for c in
                  ["Vilnius", "Kaunas", "Klaipėda", "Nuotolinis", "Remote", "sav."])),
                 None,
             )
-            salary_raw = next((t for t in texts if "€" in t or "Eur" in t.lower()), None)
+            salary_raw = clean(salary_el.get_text()) if salary_el else next(
+                (t for t in texts if "€" in t or "Eur" in t.lower()), None
+            )
 
             results.append({
                 "job_id": job_id,

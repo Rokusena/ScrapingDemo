@@ -254,7 +254,10 @@ SCRAPERS = [
     ("cvonline", "scrape_cvonline",  "run"),
     ("cvmarket", "scrape_cvmarket",  "run"),
     ("unicorns", "scrape_unicorns",  "run"),
-    ("uzt",      "scrape_uzt",       "run"),
+    # UZT disabled 2026-11: uzt.lt moved vacancies to a new SPA at
+    # /app/laisvos-darbo-vietos and the old /laisvos-darbo-vietos/436/results URL
+    # now 404s. scrape_uzt.py needs a rewrite before re-enabling.
+    # ("uzt",      "scrape_uzt",       "run"),
 ]
 
 
