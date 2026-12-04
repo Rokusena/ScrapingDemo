@@ -28,7 +28,7 @@ import logging
 import os
 import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from openai import OpenAI
 from supabase import create_client
@@ -45,6 +45,7 @@ MODEL             = "gpt-4o-mini"
 BATCH_SIZE        = 25     # job titles per OpenAI call (smaller = more accurate)
 MIN_SCORE         = 5      # minimum title_score to keep a match
 INTER_CALL_DELAY  = 0.5    # seconds between OpenAI calls (rate-limit courtesy)
+NEW_USER_BACKLOG_DAYS = 14 # a user's first run looks back this far instead of only the latest scrape day
 
 # ── Layer 1: City / location constants ────────────────────────────────────────
 
@@ -589,13 +590,24 @@ def _get_latest_scrape_date(supabase) -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
 
-def sql_prefilter(supabase, user_prefs: dict) -> list[dict]:
+def sql_prefilter(supabase, user_prefs: dict, backlog_days: int | None = None) -> list[dict]:
     """
     Layer 1: Load the most recently scraped listings filtered by city/location at the SQL level.
     Returns listings that match the user's city preferences OR are remote/hybrid.
     Also excludes listings with salary clearly below user's minimum.
+
+    backlog_days: if set (a brand-new user's first run), load every listing scraped in the
+    last N days instead of only the latest scrape day, so new users see the open backlog.
     """
-    scrape_date = _get_latest_scrape_date(supabase)
+    if backlog_days:
+        since = (datetime.now(timezone.utc) - timedelta(days=backlog_days)).isoformat()
+        def _date_window(q):
+            return q.gte("scraped_at", since)
+    else:
+        scrape_date = _get_latest_scrape_date(supabase)
+        def _date_window(q):
+            return (q.gte("scraped_at", f"{scrape_date}T00:00:00+00:00")
+                     .lt("scraped_at", f"{scrape_date}T23:59:59+00:00"))
     preferred_cities = user_prefs.get("preferred_cities") or []
 
     all_listings: list[dict] = []
@@ -608,11 +620,9 @@ def sql_prefilter(supabase, user_prefs: dict) -> list[dict]:
         location_patterns = _build_location_patterns(preferred_cities)
 
     while True:
-        query = (
+        query = _date_window(
             supabase.table("raw_listings")
             .select("job_id, title, company, salary_raw, location")
-            .gte("scraped_at", f"{scrape_date}T00:00:00+00:00")
-            .lt("scraped_at", f"{scrape_date}T23:59:59+00:00")
         )
 
         # Apply location filter if user has city preferences
@@ -885,7 +895,12 @@ def match_user(
     now_utc     = datetime.now(timezone.utc).isoformat()
 
     # ── Layer 1: SQL pre-filter ───────────────────────────────────────────
-    layer1_listings = sql_prefilter(supabase, preferences)
+    # Brand-new user (never matched): look at the recent backlog, not just today's scrape.
+    backlog_days = NEW_USER_BACKLOG_DAYS if not existing else None
+    if backlog_days:
+        log.info("  [%s] New user — matching against the last %d days of listings",
+                 user_id[:8], backlog_days)
+    layer1_listings = sql_prefilter(supabase, preferences, backlog_days=backlog_days)
     layer1_count = len(layer1_listings)
 
     # Remove already-matched listings
