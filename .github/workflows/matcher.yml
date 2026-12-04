@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: '0 8 * * *'
   workflow_dispatch:
+    inputs:
+      force:
+        description: 'Run even if matching already ran today (e.g. a new user just signed up)'
+        type: boolean
+        default: false
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -26,6 +31,7 @@ jobs:
       - name: Run matcher
         env:
           RUN_MODE: matcher
+          FORCE_MATCH: ${{ inputs.force }}   # empty on scheduled runs
           EMAILS_ENABLED: "false"   # digest emails off for now; matches still show on the dashboard
           APP_URL: https://gaukdarba.vercel.app
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}

@@ -585,11 +585,13 @@ def main() -> int:
         run_stale_cleanup(supabase)
 
     elif RUN_MODE == "matcher":
-        # Skip if matcher already ran today (prevents re-run on redeploy)
+        # Skip if matcher already ran today (prevents re-run on redeploy).
+        # FORCE_MATCH=true (manual "force" run) bypasses this, e.g. for a new sign-up.
+        force = os.environ.get("FORCE_MATCH", "").lower() in ("1", "true", "yes")
         today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         existing_matches = supabase.table("matches").select("id", count="exact") \
             .gte("matched_at", f"{today}T00:00:00+00:00").execute()
-        if (existing_matches.count or 0) > 0:
+        if (existing_matches.count or 0) > 0 and not force:
             log.info("Matcher already ran today (%d matches in DB) — skipping.",
                      existing_matches.count)
         else:

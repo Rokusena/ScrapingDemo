@@ -47,7 +47,7 @@ SUPABASE_SERVICE_KEY = os.environ["SUPABASE_SERVICE_KEY"]
 RESEND_FROM    = os.environ.get("RESEND_FROM_EMAIL", "GaukDarba <noreply@gaukdarba.lt>")
 APP_URL        = os.environ.get("APP_URL", "https://gaukdarba.lt")
 
-MODEL             = "gpt-4o-mini"
+MODEL             = os.environ.get("OPENAI_MODEL", "gpt-5.6-luna")
 BATCH_SIZE        = 20      # job descriptions per OpenAI call
 MIN_TITLE_SCORE   = 5       # minimum title_score to consider for deep matching
 MIN_DETAIL_SCORE  = 7       # minimum detail_score to include in email
@@ -243,13 +243,13 @@ def _parse_llm_response(raw: str) -> list[dict]:
 
 def call_openai(client: OpenAI, prompt: str) -> list[dict]:
     try:
+        # No temperature: newer models only accept the default.
         resp = client.chat.completions.create(
             model=MODEL,
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user",   "content": prompt},
             ],
-            temperature=0.2,
         )
         raw = resp.choices[0].message.content or ""
         return _parse_llm_response(raw)

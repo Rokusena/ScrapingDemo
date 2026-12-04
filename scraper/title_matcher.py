@@ -41,7 +41,7 @@ SUPABASE_SERVICE_KEY = os.environ["SUPABASE_SERVICE_KEY"]
 # Free mode: match every user with active preferences (see detail_matcher.py).
 REQUIRE_PAID_PLAN    = os.environ.get("REQUIRE_PAID_PLAN", "false").lower() in ("1", "true", "yes", "on")
 
-MODEL             = "gpt-4o-mini"
+MODEL             = os.environ.get("OPENAI_MODEL", "gpt-5.6-luna")
 BATCH_SIZE        = 25     # job titles per OpenAI call (smaller = more accurate)
 MIN_SCORE         = 5      # minimum title_score to keep a match
 INTER_CALL_DELAY  = 0.5    # seconds between OpenAI calls (rate-limit courtesy)
@@ -854,17 +854,17 @@ def _parse_response(raw: str) -> list[dict]:
 
 def call_openai(client: OpenAI, system_prompt: str, user_prompt: str) -> list[dict]:
     """
-    Send one batch to GPT-4o-mini.
+    Send one batch to the model (MODEL).
     Returns a list of {job_id, score, reason} dicts; empty list on failure.
     """
     try:
+        # No temperature: newer models only accept the default.
         response = client.chat.completions.create(
             model=MODEL,
             messages=[
                 {"role": "system", "content": system_prompt},
                 {"role": "user",   "content": user_prompt},
             ],
-            temperature=0.2,
         )
         raw = response.choices[0].message.content or ""
         return _parse_response(raw)

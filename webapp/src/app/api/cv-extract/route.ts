@@ -188,12 +188,12 @@ export async function POST(request: NextRequest) {
         Authorization: `Bearer ${OPENAI_API_KEY}`,
       },
       body: JSON.stringify({
-        model: 'gpt-4o-mini',
+        // Same model as the Python matchers; no temperature (newer models only accept the default).
+        model: process.env.OPENAI_MODEL || 'gpt-5.6-luna',
         messages: [
           { role: 'system', content: 'You are a CV analyzer assistant. Return ONLY valid JSON, no markdown, no explanation.' },
           { role: 'user', content: CV_EXTRACT_PROMPT + cvText.slice(0, 8000) },
         ],
-        temperature: 0.2,
       }),
     })
 
