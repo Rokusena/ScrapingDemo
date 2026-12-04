@@ -20,6 +20,8 @@ import requests
 from bs4 import BeautifulSoup
 from supabase import create_client
 
+from listings_store import load_source_ids, save_listings
+
 # ── Config ────────────────────────────────────────────────────────────────────
 
 SUPABASE_URL = os.environ["SUPABASE_URL"]
@@ -153,8 +155,14 @@ def has_next_page(html: str, current_page: int) -> bool:
 
 # ── Main ──────────────────────────────────────────────────────────────────────
 
-def run(full_sweep: bool = False) -> dict:
-    """Returns summary dict: {jobs_found, jobs_inserted, error}"""
+def run(full_sweep: bool = True) -> dict:
+    """Returns summary dict: {jobs_found, jobs_inserted, error, complete}.
+
+    Note (Dec 2026): cv.lt ignores ?page=N and always serves the newest 25 listings,
+    so we stop as soon as a page brings nothing unseen in this run. Because the crawl
+    can't see older listings, complete is always False and cv.lt listings go inactive
+    by age instead (main.py → deactivate_older_than).
+    """
     mode = "full-sweep" if full_sweep else "incremental"
     log.info("CV-Online scraper starting [%s]", mode)
     supabase = create_client(SUPABASE_URL, SUPABASE_SERVICE_KEY)
@@ -167,29 +175,11 @@ def run(full_sweep: bool = False) -> dict:
     })
 
     now_utc = datetime.now(timezone.utc).isoformat()
-    total_found = 0
-    total_inserted = 0
-    existing_ids: set[str] = set()
+    existing_ids = load_source_ids(supabase, SOURCE)
+    log.info("Loaded %d existing %s job_ids", len(existing_ids), SOURCE)
 
-    try:
-        page_size = 1000
-        offset = 0
-        while True:
-            rows = (
-                supabase.table("raw_listings")
-                .select("job_id")
-                .eq("source", SOURCE)
-                .range(offset, offset + page_size - 1)
-                .execute()
-                .data or []
-            )
-            existing_ids.update(r["job_id"] for r in rows)
-            if len(rows) < page_size:
-                break
-            offset += page_size
-        log.info("Loaded %d existing %s job_ids", len(existing_ids), SOURCE)
-    except Exception as exc:
-        log.warning("Could not load existing IDs: %s", exc)
+    seen_this_run: set[str] = set()
+    total_inserted = 0
 
     for page in range(1, MAX_PAGES + 1):
         url = f"{LIST_URL}?page={page}" if page > 1 else LIST_URL
@@ -201,32 +191,25 @@ def run(full_sweep: bool = False) -> dict:
             break
 
         listings = parse_listings(resp.text, now_utc)
-        log.info("  %d listings parsed", len(listings))
-
-        if not listings:
-            log.info("Empty page %d — done", page)
+        fresh = [l for l in listings if l["job_id"] not in seen_this_run]
+        log.info("  %d listings parsed, %d not seen earlier in this run", len(listings), len(fresh))
+        if not fresh:
+            log.info("Page %d repeats earlier pages — done", page)
             break
 
-        total_found += len(listings)
-        new_on_page = [l for l in listings if l["job_id"] not in existing_ids]
+        seen_this_run.update(l["job_id"] for l in fresh)
+        new_c = save_listings(supabase, fresh, existing_ids, now_utc)
+        total_inserted += new_c
 
-        # Upsert ALL listings on visited pages (refreshes last_seen_at for known ones too)
-        payload = [{**l, "last_seen_at": now_utc} for l in listings]
-        for i in range(0, len(payload), BATCH_SIZE):
-            supabase.table("raw_listings").upsert(payload[i: i + BATCH_SIZE], on_conflict="job_id").execute()
-
-        total_inserted += len(new_on_page)
-        existing_ids.update(l["job_id"] for l in listings)
-
-        # Early-stop: entire page was known — no new listings further in
-        if not full_sweep and len(new_on_page) == 0:
+        if not full_sweep and new_c == 0:
             log.info("Page %d: all listings already known — stopping early.", page)
             break
 
         time.sleep(RATE_LIMIT_DELAY)
 
-    log.info("CV-Online done [%s]: found=%d inserted=%d", mode, total_found, total_inserted)
-    return {"jobs_found": total_found, "jobs_inserted": total_inserted, "error": None}
+    log.info("CV-Online done [%s]: found=%d inserted=%d", mode, len(seen_this_run), total_inserted)
+    return {"jobs_found": len(seen_this_run), "jobs_inserted": total_inserted,
+            "error": None, "complete": False}
 
 
 if __name__ == "__main__":

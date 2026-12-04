@@ -1,6 +1,6 @@
 # GaukDarba
 
-AI-powered job matching platform for the Lithuanian job market. Scrapes 5 job portals daily, scores every listing against your profile using GPT-4o-mini, and sends a digest of the best matches to your inbox. Works for all job types — IT roles, warehouse workers, drivers, cleaners, accountants, and more.
+AI-powered job matching platform for the Lithuanian job market. Scrapes 5 job portals daily, scores every listing against your profile using OpenAI (`gpt-5.6-luna`, set via `OPENAI_MODEL`), and sends a digest of the best matches to your inbox. Works for all job types — IT roles, warehouse workers, drivers, cleaners, accountants, and more.
 
 ---
 
@@ -14,7 +14,7 @@ AI-powered job matching platform for the Lithuanian job market. Scrapes 5 job po
 | **Database** | Supabase (PostgreSQL + RLS) | All app data |
 | **Payments** | Stripe | Monthly subscriptions |/
 | **Email** | Resend | Job digest emails + magic links |
-| **AI** | OpenAI GPT-4o-mini | Job matching + CV parsing |
+| **AI** | OpenAI `gpt-5.6-luna` (env `OPENAI_MODEL`) | Job matching + CV parsing |
 | **Webapp hosting** | Vercel | Next.js deployment |
 | **Scraper hosting** | GitHub Actions | Python pipeline cron jobs |
 | **Scraper runtime** | Python 3.12 | Scraping pipeline |
@@ -78,6 +78,17 @@ Run migrations in order from `webapp/supabase/migrations/`:
 | `002_listing_details_unique.sql` | Unique constraint on `listing_details.job_id` |
 | `003_scrape_metadata.sql` | `scrape_metadata` table (24h gate between scrapes) |
 | `004_multi_source.sql` | `source` column on `raw_listings`, `work_format` on `job_preferences`, `scraper_runs` logging table |
+| `005`–`010` | Application status, duplicate-match fix, `last_seen_at`, user job actions, match update policy |
+| `011_listing_is_active.sql` | `is_active` on `raw_listings` (see "Active / inactive listings" below) |
+
+### Active / inactive listings
+
+Listings are never deleted (matches reference them with `ON DELETE CASCADE`, so deleting wiped users' tracked jobs). Instead:
+
+- **CVBankas, Unicorns** — the daily scraper crawls every page. Anything not seen in that day's *complete* crawl gets `is_active = false`. If a crawl saw less than half of the active listings it's treated as broken and nothing is deactivated.
+- **CV.lt, CVmarket, UZT** — the scraper only sees the newest listings (cv.lt ignores `?page=`), so these go inactive after 30 days without being seen.
+- `scraped_at` = first time a listing was seen; `last_seen_at` = latest time.
+- The matcher only uses active listings (a new user's first run covers all of them; later runs only the latest day's new ones). The dashboard hides matches on inactive jobs; History keeps them.
 
 ### Key tables
 
@@ -182,7 +193,7 @@ Runs per active user against today's listings:
 
 1. **SQL layer** — Filter by user's city and minimum salary.
 2. **Keyword layer** — Role-specific whitelist/blacklist on job title text. IT blacklist only applies to IT roles — non-IT roles (warehouse, driver, etc.) are never filtered by IT terms.
-3. **LLM layer** — GPT-4o-mini scores surviving titles 1-10. Keeps scores ≥ 5.
+3. **LLM layer** — the model scores surviving titles 1-10. Keeps scores ≥ 5.
 
 Unknown positions fall back to skill-keyword filtering (using the user's skills field) before the LLM step.
 
@@ -192,7 +203,7 @@ Fetches full job description pages for title-matched jobs. Stores text in `listi
 
 ### Stage 4 — Detail Matcher
 
-GPT-4o-mini re-scores each match using the full description + user profile. Writes `detail_score` (1-10) and a `reason` explanation. Sends an email digest via Resend for matches scoring ≥ 7.
+The model re-scores each match using the full description + user profile. Writes `detail_score` (1-10) and a `reason` explanation. Sends an email digest via Resend for matches scoring ≥ 7.
 
 The matcher skips if it already ran today (guards against re-runs on every hourly trigger).
 

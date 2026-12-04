@@ -20,6 +20,8 @@ import requests
 from bs4 import BeautifulSoup
 from supabase import create_client
 
+from listings_store import load_source_ids, save_listings
+
 # ── Config ────────────────────────────────────────────────────────────────────
 
 SUPABASE_URL         = os.environ["SUPABASE_URL"]
@@ -28,7 +30,8 @@ SUPABASE_SERVICE_KEY = os.environ["SUPABASE_SERVICE_KEY"]
 BASE_URL       = "https://www.cvbankas.lt"
 PAGE_TEMPLATE  = f"{BASE_URL}/?page={{page}}"
 MAX_RETRIES    = 3
-BATCH_SIZE     = 100   # listings per Supabase upsert call
+SOURCE         = "cvbankas"
+MAX_PAGES      = 400   # safety cap (~85 listings/page)
 
 USER_AGENTS = [
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
@@ -168,50 +171,14 @@ def has_next_page(html: str, current_page: int) -> bool:
     return any(target in (a.get("href") or "") for a in soup.select("a[href]"))
 
 
-def load_existing_ids(supabase) -> set[str]:
-    """Fetch all job_ids currently in raw_listings (paginated)."""
-    ids: set[str] = set()
-    page_size = 1000
-    offset = 0
-    while True:
-        result = (
-            supabase.table("raw_listings")
-            .select("job_id")
-            .range(offset, offset + page_size - 1)
-            .execute()
-        )
-        rows = result.data or []
-        ids.update(r["job_id"] for r in rows)
-        if len(rows) < page_size:
-            break
-        offset += page_size
-    log.info("Loaded %d existing job_ids from DB", len(ids))
-    return ids
-
-
-def upsert_batch(supabase, records: list[dict], existing_ids: set[str], now_utc: str) -> tuple[int, int]:
-    """Upsert records in chunks of BATCH_SIZE. Returns (new, updated).
-    All records get last_seen_at refreshed so the weekly cleanup knows they're still live.
+def run(full_sweep: bool = True) -> dict:
     """
-    if not records:
-        return 0, 0
+    Crawl CVBankas. full_sweep=True (default, daily): visit every page so every live
+    listing gets last_seen_at refreshed and unseen ones can be marked inactive.
+    full_sweep=False: stop at the first page where everything is already known.
 
-    new_count     = sum(1 for r in records if r["job_id"] not in existing_ids)
-    updated_count = len(records) - new_count
-
-    for i in range(0, len(records), BATCH_SIZE):
-        chunk = [{**r, "last_seen_at": now_utc} for r in records[i : i + BATCH_SIZE]]
-        supabase.table("raw_listings").upsert(chunk, on_conflict="job_id").execute()
-
-    return new_count, updated_count
-
-
-# ── Main ──────────────────────────────────────────────────────────────────────
-
-def run(full_sweep: bool = False) -> None:
-    """
-    full_sweep=False (default / daily):  early-stop as soon as a full page is all-known.
-    full_sweep=True  (weekly):           crawl every page to refresh last_seen_at on all listings.
+    Returns {jobs_found, jobs_inserted, error, complete}; complete=True only when the
+    crawl reached the last page (required before deactivating unseen listings).
     """
     mode = "full-sweep" if full_sweep else "incremental"
     log.info("=" * 55)
@@ -220,7 +187,8 @@ def run(full_sweep: bool = False) -> None:
     log.info("=" * 55)
 
     supabase = create_client(SUPABASE_URL, SUPABASE_SERVICE_KEY)
-    existing_ids = load_existing_ids(supabase)
+    existing_ids = load_source_ids(supabase, SOURCE)
+    log.info("Loaded %d existing %s job_ids", len(existing_ids), SOURCE)
 
     session = requests.Session()
     session.headers.update({
@@ -230,17 +198,20 @@ def run(full_sweep: bool = False) -> None:
         "DNT":             "1",
     })
 
-    total_new     = 0
-    total_updated = 0
-    current_page  = 1
-    now_utc       = datetime.now(timezone.utc).isoformat()
+    total_found  = 0
+    total_new    = 0
+    current_page = 1
+    complete     = False
+    error: str | None = None
+    now_utc      = datetime.now(timezone.utc).isoformat()
 
-    while True:
+    while current_page <= MAX_PAGES:
         url = BASE_URL if current_page == 1 else PAGE_TEMPLATE.format(page=current_page)
         log.info("Page %3d → %s", current_page, url)
 
         resp = fetch_with_retry(session, url)
         if resp is None:
+            error = f"could not fetch page {current_page}"
             log.error("Could not fetch page %d — aborting pagination.", current_page)
             break
 
@@ -250,16 +221,13 @@ def run(full_sweep: bool = False) -> None:
 
         if not listings:
             log.info("Empty page %d — done.", current_page)
+            complete = True
             break
 
-        new_c, upd_c = upsert_batch(supabase, listings, existing_ids, now_utc)
-        total_new     += new_c
-        total_updated += upd_c
+        new_c = save_listings(supabase, listings, existing_ids, now_utc)
+        total_found += len(listings)
+        total_new   += new_c
 
-        existing_ids.update(r["job_id"] for r in listings)
-
-        # Early-stop: if every listing on this page was already known we've
-        # reached "old" territory — no point crawling further pages today.
         if not full_sweep and new_c == 0:
             log.info("Page %d: all listings already known — stopping early (incremental mode).",
                      current_page)
@@ -267,20 +235,19 @@ def run(full_sweep: bool = False) -> None:
 
         if not has_next_page(html, current_page):
             log.info("No next-page link after page %d — done.", current_page)
+            complete = True
             break
 
         current_page += 1
         random_delay()
 
-    # ── Final summary ─────────────────────────────────────────────────────
     log.info("=" * 55)
-    log.info("Scrape finished [%s].", mode)
-    log.info("  New listings    : %d", total_new)
-    log.info("  Updated listings: %d", total_updated)
-    log.info("  Total processed : %d", total_new + total_updated)
-    log.info("  Pages scraped   : %d", current_page)
+    log.info("Scrape finished [%s]. found=%d new=%d pages=%d complete=%s",
+             mode, total_found, total_new, current_page, complete)
     log.info("=" * 55)
+    return {"jobs_found": total_found, "jobs_inserted": total_new,
+            "error": error, "complete": complete and full_sweep}
 
 
 if __name__ == "__main__":
-    run()
+    print(run())

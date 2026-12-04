@@ -16,6 +16,8 @@ import requests
 from bs4 import BeautifulSoup
 from supabase import create_client
 
+from listings_store import load_source_ids, save_listings
+
 # ── Config ────────────────────────────────────────────────────────────────────
 
 SUPABASE_URL = os.environ["SUPABASE_URL"]
@@ -24,7 +26,7 @@ SUPABASE_SERVICE_KEY = os.environ["SUPABASE_SERVICE_KEY"]
 SOURCE = "unicorns"
 BASE_URL = "https://unicorns.lt"
 API_URL = f"{BASE_URL}/api/more-job"
-MAX_PAGES = 50          # 50 × 12 = 600 listings cap
+MAX_PAGES = 150         # 150 × 12 = 1800 listings cap (site had ~740 in Dec 2026)
 BATCH_SIZE = 100
 
 HEADERS = {
@@ -57,12 +59,14 @@ def make_job_id(href: str) -> str:
 
 # ── Scraping ──────────────────────────────────────────────────────────────────
 
-def scrape_all(now_utc: str, full_sweep: bool = False) -> list[dict]:
+def scrape_all(now_utc: str, full_sweep: bool = False) -> tuple[list[dict], bool]:
+    """Returns (listings, complete): complete=True when the API reports nothing more."""
     session = requests.Session()
     session.headers.update(HEADERS)
 
     results: list[dict] = []
     seen: set[str] = set()
+    complete = False
 
     for page_num in range(1, MAX_PAGES + 1):
         url = API_URL if page_num == 1 else f"{API_URL}?page={page_num}"
@@ -76,12 +80,14 @@ def scrape_all(now_utc: str, full_sweep: bool = False) -> list[dict]:
 
         if data.get("noResults"):
             log.info("noResults=true at page %d — done", page_num)
+            complete = True
             break
 
         html_fragment = data.get("rows", "")
         total = data.get("totalResults", 0)
 
         if not html_fragment:
+            complete = True
             break
 
         soup = BeautifulSoup(html_fragment, "lxml")
@@ -89,6 +95,7 @@ def scrape_all(now_utc: str, full_sweep: bool = False) -> list[dict]:
 
         if not cards:
             log.info("No cards at page %d — done", page_num)
+            complete = True
             break
 
         new_count = 0
@@ -142,53 +149,37 @@ def scrape_all(now_utc: str, full_sweep: bool = False) -> list[dict]:
             log.info("Page %d: all listings already known — stopping early.", page_num)
             break
         if total and len(results) >= total:
+            complete = True
             break
 
         time.sleep(1)
 
-    return results
+    return results, complete
 
 
 # ── Main ──────────────────────────────────────────────────────────────────────
 
-def run(full_sweep: bool = False) -> dict:
+def run(full_sweep: bool = True) -> dict:
     mode = "full-sweep" if full_sweep else "incremental"
     log.info("Unicorns scraper starting [%s]", mode)
     supabase = create_client(SUPABASE_URL, SUPABASE_SERVICE_KEY)
     now_utc = datetime.now(timezone.utc).isoformat()
 
-    listings = scrape_all(now_utc, full_sweep=full_sweep)
+    listings, complete = scrape_all(now_utc, full_sweep=full_sweep)
     total_found = len(listings)
 
     if not listings:
         log.warning("No listings extracted — aborting")
-        return {"jobs_found": 0, "jobs_inserted": 0, "error": "No listings extracted"}
+        return {"jobs_found": 0, "jobs_inserted": 0, "error": "No listings extracted", "complete": False}
 
-    existing_ids: set[str] = set()
-    try:
-        rows = (
-            supabase.table("raw_listings")
-            .select("job_id")
-            .eq("source", SOURCE)
-            .execute()
-            .data or []
-        )
-        existing_ids.update(r["job_id"] for r in rows)
-        log.info("Loaded %d existing %s job_ids", len(existing_ids), SOURCE)
-    except Exception as exc:
-        log.warning("Could not load existing IDs: %s", exc)
+    existing_ids = load_source_ids(supabase, SOURCE)
+    log.info("Loaded %d existing %s job_ids", len(existing_ids), SOURCE)
+    total_inserted = save_listings(supabase, listings, existing_ids, now_utc)
 
-    new_listings = [l for l in listings if l["job_id"] not in existing_ids]
-    total_inserted = len(new_listings)
-
-    # Upsert all visited listings to refresh last_seen_at on known ones too
-    for i in range(0, len(listings), BATCH_SIZE):
-        supabase.table("raw_listings").upsert(
-            listings[i: i + BATCH_SIZE], on_conflict="job_id"
-        ).execute()
-
-    log.info("Unicorns done [%s]: found=%d inserted=%d", mode, total_found, total_inserted)
-    return {"jobs_found": total_found, "jobs_inserted": total_inserted, "error": None}
+    log.info("Unicorns done [%s]: found=%d inserted=%d complete=%s",
+             mode, total_found, total_inserted, complete)
+    return {"jobs_found": total_found, "jobs_inserted": total_inserted, "error": None,
+            "complete": complete and full_sweep}
 
 
 if __name__ == "__main__":

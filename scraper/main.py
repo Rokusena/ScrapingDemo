@@ -34,6 +34,8 @@ from typing import Optional
 
 from supabase import create_client
 
+from listings_store import deactivate_older_than, deactivate_unseen
+
 # ── Logging ───────────────────────────────────────────────────────────────────
 
 logging.basicConfig(
@@ -261,37 +263,36 @@ SCRAPERS = [
 ]
 
 
-def _run_one_scraper(source: str, module_name: str, func_name: str, supabase,
-                     full_sweep: bool = False) -> dict:
-    """Run a single scraper, write to scraper_runs, and return a status dict.
+# Sources whose scraper can see every live listing: after a complete crawl, anything
+# of theirs not seen is marked inactive. The rest only see the newest listings, so
+# they go inactive after STALE_AFTER_DAYS without being seen.
+COMPLETE_CRAWL_SOURCES = {"cvbankas", "unicorns"}
+AGE_BASED_SOURCES      = ["cvonline", "cvmarket", "uzt"]
+STALE_AFTER_DAYS       = 30
 
-    full_sweep=True is passed to scrapers that support it (cvbankas, cvonline, unicorns)
-    for the weekly run — they skip early-stop and crawl every page.
-    """
+
+def _run_one_scraper(source: str, module_name: str, func_name: str, supabase) -> dict:
+    """Run a single scraper (always a full crawl where supported), log it, return status."""
     started = datetime.now(timezone.utc)
     try:
         import importlib
         mod = importlib.import_module(module_name)
         fn = getattr(mod, func_name)
 
-        # Only pass full_sweep to scrapers whose run() accepts it
+        # Crawl every page daily so every live listing's last_seen_at is refreshed.
         _FULL_SWEEP_SOURCES = {"cvbankas", "cvonline", "unicorns"}
-        kwargs = {"full_sweep": full_sweep} if source in _FULL_SWEEP_SOURCES else {}
+        kwargs = {"full_sweep": True} if source in _FULL_SWEEP_SOURCES else {}
         result = fn(**kwargs) or {}
         ended = datetime.now(timezone.utc)
 
-        if source == "cvbankas":
-            jobs_found = _count_todays_listings(supabase)
-            jobs_inserted = 0
-            error = None
-        else:
-            jobs_found = result.get("jobs_found", 0)
-            jobs_inserted = result.get("jobs_inserted", 0)
-            error = result.get("error")
+        jobs_found = result.get("jobs_found", 0)
+        jobs_inserted = result.get("jobs_inserted", 0)
+        error = result.get("error")
 
         _log_scraper_run(supabase, source, started, ended, jobs_found, jobs_inserted, error)
         return {
             "source": source, "ok": error is None,
+            "complete": bool(result.get("complete")) and error is None,
             "jobs_found": jobs_found, "jobs_inserted": jobs_inserted,
             "error": error, "duration": (ended - started).total_seconds(),
         }
@@ -300,19 +301,38 @@ def _run_one_scraper(source: str, module_name: str, func_name: str, supabase,
         log.error("Scraper %s crashed:\n%s", source, traceback.format_exc())
         _log_scraper_run(supabase, source, started, ended, 0, 0, str(exc)[:500])
         return {
-            "source": source, "ok": False,
+            "source": source, "ok": False, "complete": False,
             "jobs_found": 0, "jobs_inserted": 0,
             "error": str(exc), "duration": (ended - started).total_seconds(),
         }
 
 
+def _mark_inactive_listings(supabase, results: dict[str, dict], crawl_started: datetime) -> None:
+    """Flag listings that are no longer on the job sites as is_active = false."""
+    log.info("━━━  Marking listings no longer on the sites as inactive  ━━━")
+    for source in sorted(COMPLETE_CRAWL_SOURCES):
+        r = results.get(source, {})
+        if not r.get("complete"):
+            log.info("%s: crawl incomplete or failed — leaving active flags unchanged", source)
+            continue
+        try:
+            deactivate_unseen(supabase, source, crawl_started)
+        except Exception:
+            log.warning("Deactivation failed for %s (non-fatal):\n%s", source, traceback.format_exc())
+    try:
+        deactivate_older_than(supabase, AGE_BASED_SOURCES, STALE_AFTER_DAYS)
+    except Exception:
+        log.warning("Age-based deactivation failed (non-fatal):\n%s", traceback.format_exc())
+
+
 def run_scraper(metrics: PipelineMetrics, supabase, full_sweep: bool = False) -> bool:
     """
-    Stage 1: scrape all 5 sources concurrently.
-    full_sweep=True (weekly run): scrapers skip early-stop and crawl every page.
+    Stage 1: scrape all sources concurrently. Every run crawls every page, then
+    listings that weren't seen are marked inactive.
+    full_sweep=True (weekly run / manual): ignore the 23h gate and don't update it.
     Returns True iff CVBankas succeeded.
     """
-    label = "full-sweep" if full_sweep else "incremental"
+    label = "forced" if full_sweep else "daily"
     log.info("━━━  Stage 1/4: Scraper [%s]  ━━━", label)
 
     if not full_sweep and _should_skip_scrape(supabase):
@@ -328,7 +348,7 @@ def run_scraper(metrics: PipelineMetrics, supabase, full_sweep: bool = False) ->
     results: dict[str, dict] = {}
     with ThreadPoolExecutor(max_workers=len(SCRAPERS)) as pool:
         futures = {
-            pool.submit(_run_one_scraper, src, mod, fn, supabase, full_sweep): src
+            pool.submit(_run_one_scraper, src, mod, fn, supabase): src
             for src, mod, fn in SCRAPERS
         }
         for fut in as_completed(futures):
@@ -343,6 +363,8 @@ def run_scraper(metrics: PipelineMetrics, supabase, full_sweep: bool = False) ->
     cvbankas_ok = results.get("cvbankas", {}).get("ok", False)
     if not cvbankas_ok:
         metrics.stage_errors.append("scraper_cvbankas")
+
+    _mark_inactive_listings(supabase, results, scrape_started)
 
     scrape_finished = datetime.now(timezone.utc)
     metrics.listings_scraped = _count_todays_listings(supabase)
@@ -359,30 +381,6 @@ def run_scraper(metrics: PipelineMetrics, supabase, full_sweep: bool = False) ->
         return False
 
     return True
-
-
-def run_stale_cleanup(supabase) -> None:
-    """
-    Weekly post-sweep: delete listings whose last_seen_at is older than 8 days.
-    These were not seen during the full sweep → they've been removed from the site.
-    UZT is excluded since we don't update its last_seen_at (Cloudflare bypass scraper is left unchanged).
-    """
-    log.info("━━━  Weekly cleanup: removing stale listings  ━━━")
-    try:
-        from datetime import timedelta
-        cutoff = (datetime.now(timezone.utc) - timedelta(days=8)).isoformat()
-        result = (
-            supabase.table("raw_listings")
-            .delete()
-            .not_.is_("last_seen_at", "null")
-            .lt("last_seen_at", cutoff)
-            .neq("source", "uzt")
-            .execute()
-        )
-        deleted = len(result.data or [])
-        log.info("Stale cleanup ✓  deleted %d expired listings (last_seen_at < %s)", deleted, cutoff[:10])
-    except Exception:
-        log.warning("Stale cleanup failed (non-fatal):\n%s", traceback.format_exc())
 
 
 def run_title_matcher(metrics: PipelineMetrics) -> dict[str, list[str]]:
@@ -546,7 +544,7 @@ def print_summary(metrics: PipelineMetrics) -> None:
 
 # RUN_MODE controls which stages execute:
 #   "scraper"         — Stage 1 only, incremental (daily cron)
-#   "weekly_scraper"  — Stage 1 full-sweep + stale listing cleanup (weekly cron, Sundays)
+#   "weekly_scraper"  — Stage 1 ignoring the 23h gate (weekly cron, Sundays; manual scrape-now)
 #   "matcher"         — Stages 2-4 (hourly cron)
 #   "full"            — All stages, incremental (default, manual use)
 RUN_MODE = os.environ.get("RUN_MODE", "full").lower()
@@ -580,9 +578,9 @@ def main() -> int:
         run_scraper(metrics, supabase)
 
     elif RUN_MODE == "weekly_scraper":
-        # Full sweep: crawl every page of all sources, refresh last_seen_at, then clean up stale
+        # Same crawl as the daily run but ignores the 23h gate (also usable as a manual
+        # "scrape now"). Stale listings are flagged inactive, never deleted.
         run_scraper(metrics, supabase, full_sweep=True)
-        run_stale_cleanup(supabase)
 
     elif RUN_MODE == "matcher":
         # Skip if matcher already ran today (prevents re-run on redeploy).

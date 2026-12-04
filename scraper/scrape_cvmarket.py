@@ -19,6 +19,8 @@ from datetime import datetime, timezone
 from bs4 import BeautifulSoup
 from supabase import create_client
 
+from listings_store import load_source_ids, save_listings
+
 SOURCE = "cvmarket"
 BASE_URL = "https://www.cvmarket.lt"
 LIST_URL = f"{BASE_URL}/darbo-skelbimai"
@@ -273,32 +275,12 @@ def run() -> dict:
         log.warning("No listings extracted — aborting")
         return {"jobs_found": 0, "jobs_inserted": 0, "error": "No listings extracted"}
 
-    existing_ids: set[str] = set()
-    try:
-        rows = (
-            supabase.table("raw_listings")
-            .select("job_id")
-            .eq("source", SOURCE)
-            .execute()
-            .data or []
-        )
-        existing_ids.update(r["job_id"] for r in rows)
-        log.info("Loaded %d existing %s job_ids", len(existing_ids), SOURCE)
-    except Exception as exc:
-        log.warning("Could not load existing IDs: %s", exc)
-
-    new_listings = [l for l in listings if l["job_id"] not in existing_ids]
-    total_inserted = 0
-    if listings:
-        # Upsert all (refreshes last_seen_at for known listings too)
-        for i in range(0, len(listings), BATCH_SIZE):
-            supabase.table("raw_listings").upsert(
-                listings[i: i + BATCH_SIZE], on_conflict="job_id"
-            ).execute()
-        total_inserted = len(new_listings)
-
+    existing_ids = load_source_ids(supabase, SOURCE)
+    log.info("Loaded %d existing %s job_ids", len(existing_ids), SOURCE)
+    total_inserted = save_listings(supabase, listings, existing_ids, now_utc)
     log.info("CVmarket done: found=%d inserted=%d", total_found, total_inserted)
-    return {"jobs_found": total_found, "jobs_inserted": total_inserted, "error": None}
+    return {"jobs_found": total_found, "jobs_inserted": total_inserted, "error": None,
+            "complete": False}  # only the newest page is visible
 
 
 if __name__ == "__main__":

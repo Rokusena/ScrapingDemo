@@ -37,7 +37,9 @@ export interface RawListing {
   salary_raw: string | null
   location: string | null
   url: string | null
-  scraped_at: string
+  scraped_at: string            // first time the scraper saw the listing
+  last_seen_at: string | null   // last time the scraper saw it on the site
+  is_active: boolean            // false once it's gone from the site (migration 011)
 }
 
 export interface ListingDetails {

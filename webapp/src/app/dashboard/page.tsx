@@ -52,8 +52,10 @@ export default async function DashboardPage({
     supabase.from('job_preferences').select('*').eq('user_id', user.id).maybeSingle<JobPreferences>(),
     supabase
       .from('matches')
-      .select('*, raw_listings(*)')
+      // !inner + filter: hide matches whose job is no longer on the site (is_active = false)
+      .select('*, raw_listings!inner(*)')
       .eq('user_id', user.id)
+      .eq('raw_listings.is_active', true)
       .not('detail_score', 'is', null)
       .gte('detail_score', 3)
       .is('application_status', null)
@@ -67,7 +69,7 @@ export default async function DashboardPage({
       .not('application_status', 'is', null)
       .order('matched_at', { ascending: false })
       .limit(100),
-    supabase.from('raw_listings').select('*', { count: 'exact', head: true }),
+    supabase.from('raw_listings').select('*', { count: 'exact', head: true }).eq('is_active', true),
   ])
 
   const activeMatches  = (activeMatchesData ?? []) as MatchWithListing[]
